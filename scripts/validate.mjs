@@ -4,6 +4,7 @@ import { access } from 'node:fs/promises';
 import { containedPath, containedDirectory, findFiles, readBoundedText } from './lib/files.mjs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sourceIssues } from './lib/sources.mjs';
 
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const lifecycles = new Set(['active', 'maintained', 'paused', 'dormant', 'archived', 'unknown']);
@@ -82,6 +83,11 @@ export async function validateDataRoot(root = process.env.CADENCE_DATA_ROOT) {
 			issues.push(
 				`${relative(dataRoot, path)} declares path "${project.path}"; expected "${expectedPath}".`
 			);
+			continue;
+		}
+		const invalidSource = sourceIssues(project);
+		if (invalidSource.length) {
+			issues.push(`${relative(dataRoot, path)}: ${invalidSource.join('; ')}.`);
 			continue;
 		}
 		const id = project.path

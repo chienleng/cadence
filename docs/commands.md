@@ -39,6 +39,8 @@ pnpm context --audit
 pnpm context --audit --json
 pnpm context --overview
 pnpm context --overview --json --days 30
+pnpm context --sources
+pnpm context --sources --json
 ```
 
 | Option         | Result                                                                          |
@@ -49,6 +51,7 @@ pnpm context --overview --json --days 30
 | `--audit`      | Registration, source availability, status freshness and agent-discovery checks. |
 | `--overview`   | Workspace status highlights, recent records and cached repository activity.     |
 | `--days <n>`   | Recent-record window for the overview; defaults to 14 days.                     |
+| `--sources`    | Each project's recorded clone URL and branch, checked against the local origin. |
 
 All context operations are read-only. Status text is subject to the
 [Markdown read limit](data-contract.md#file-read-boundaries). See [Agent context](agent-context.md)
@@ -56,6 +59,13 @@ for discovery instructions and audit states.
 
 The overview combines saved records with the latest refresh snapshot when one exists. It reports
 missing or old cache data rather than failing or refreshing automatically.
+
+`--sources` lists every project's recorded `repository` and `branch` (see
+[Record where a project comes from](data-contract.md#record-where-a-project-comes-from)) with one
+state each: `matches` (the checkout's origin is the recorded repository), `differs`, `unrecorded`
+(no `repository` yet), `missing-source` (recorded but not cloned here) or `no-origin`. It reads
+each checkout's origin with `git remote get-url` and never clones, fetches or changes anything; it
+is the list a setup agent works from when rebuilding the workspace on another machine.
 
 ## Refresh repository state
 

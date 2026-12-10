@@ -167,6 +167,17 @@ describe('local workspace provider', () => {
 			expect(result.errors.join(' ')).toContain('expected "apps/harbour"');
 	});
 
+	it('reports an unusable recorded source', async () => {
+		await write(
+			resolve(dataRoot, 'projects/apps/harbour/project.json'),
+			JSON.stringify({ ...JSON.parse(projectJson()), branch: 'main' })
+		);
+		const result = await loadWorkspace();
+		expect(result.state).toBe('invalid');
+		if (result.state === 'invalid')
+			expect(result.errors.join(' ')).toContain('branch needs a repository');
+	});
+
 	it('reports enrichment fields gracefully when there is no upstream or cache', async () => {
 		await execFileAsync('git', ['init'], { cwd: resolve(workspaceRoot, 'apps/harbour') });
 		const snapshot = await scanWorkspace();

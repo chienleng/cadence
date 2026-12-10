@@ -8,6 +8,7 @@ import {
 	readMarkdown
 } from '../../../scripts/lib/files.mjs';
 import { cachedStatusJudgment, rankBullets } from '../../../scripts/lib/status-judgments.mjs';
+import { sourceIssues } from '../../../scripts/lib/sources.mjs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
 import MarkdownIt from 'markdown-it';
@@ -195,6 +196,11 @@ export async function loadProjectDefinitions(): Promise<ProjectDefinition[]> {
 				issues.push(
 					`${relative(dataRoot(), path)} declares path "${project.path}"; expected "${expectedPath}".`
 				);
+				continue;
+			}
+			const invalidSource = sourceIssues(project);
+			if (invalidSource.length) {
+				issues.push(`${relative(dataRoot(), path)}: ${invalidSource.join('; ')}.`);
 				continue;
 			}
 			projects.push(project);

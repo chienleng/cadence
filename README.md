@@ -72,6 +72,7 @@ See [privacy, backup and hosting](docs/privacy.md) for recovery steps and the pu
 | `pnpm context --cwd /path/to/project` | Read a project's status and related records.                            |
 | `pnpm context --overview`             | Read status across the workspace.                                       |
 | `pnpm context --audit`                | Check registration, status freshness and agent discovery.               |
+| `pnpm context --sources`              | List each project's clone URL and branch for rebuilding the workspace.  |
 
 For development, builds and browser tests, see the [command reference](docs/commands.md).
 Cadence is available under the [MIT licence](LICENSE).

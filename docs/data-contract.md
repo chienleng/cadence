@@ -54,7 +54,8 @@ Each `projects/**/project.json` registers one project. For a source checkout at
 	"summary": "A service for coordinating fictional harbour operations.",
 	"lifecycle": "active",
 	"owners": [],
-	"tags": ["example"]
+	"tags": ["example"],
+	"repository": "https://github.com/example/harbour-api.git"
 }
 ```
 
@@ -66,6 +67,8 @@ Each `projects/**/project.json` registers one project. For a source checkout at
 | `summary`        | Short description of the project.                                                    |
 | `lifecycle`      | One of `active`, `maintained`, `paused`, `dormant`, `archived` or `unknown`.         |
 | `owners`, `tags` | Optional lists of names or labels.                                                   |
+| `repository`     | Optional clone URL of the source checkout. See below.                                |
+| `branch`         | Optional branch to check out after cloning; needs `repository`.                      |
 
 The first five fields are required. For a nested project, mirror the full path: a declaration of
 `"path": "libraries/tide-ui"` belongs at `projects/libraries/tide-ui/project.json` and refers to
@@ -74,6 +77,20 @@ The first five fields are required. For a nested project, mirror the full path: 
 The source checkout does not have to exist for its saved records to remain readable. Cadence's
 audit reports a missing source folder separately. Run `pnpm validate` after registration changes
 to catch mismatched paths, invalid metadata and duplicate URL identifiers.
+
+### Record where a project comes from
+
+Cadence reads each checkout's Git origin live, so links and status work without these fields. The
+records alone, however, cannot rebuild the workspace on another machine unless they say where each
+checkout comes from. Record it in every project:
+
+- `repository`: the clone URL, in `https://`, `ssh://` or `git@host:owner/name` form. Do not embed
+  a user name, token or other credential; `https://user@host/…` is rejected.
+- `branch`: only when the branch to work on is not the remote's default (for example a long-lived
+  `svelte-5` branch). Omit it otherwise.
+
+`pnpm context --sources` lists both fields for every project and checks them against the local
+checkout's origin, reporting `unrecorded` projects that still need a `repository`.
 
 ## Write status and records
 

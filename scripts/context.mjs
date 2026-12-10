@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { execFile } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 import {
 	containedDirectory,
@@ -12,8 +13,11 @@ import { cachedStatusJudgment, rankBullets } from './lib/status-judgments.mjs';
 import { cachedGuideJudgment } from './lib/guide-judgments.mjs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { sourceState } from './lib/sources.mjs';
 import { validateDataRoot } from './validate.mjs';
 
+const execFileAsync = promisify(execFile);
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const recordDirectories = new Set(['plans', 'decisions', 'meetings', 'notes', 'inbox']);
 const cacheStaleAfterDays = 7;
@@ -291,6 +295,58 @@ export async function auditProjectContexts({ dataRoot, now = new Date() } = {}) 
 	};
 }
 
+/** The checkout's origin URL, or null when it has none or is not a Git work tree.
+ * @param {string} directory */
+async function originUrl(directory) {
+	try {
+		const { stdout } = await execFileAsync(
+			'git',
+			['-C', directory, 'remote', 'get-url', 'origin'],
+			{
+				encoding: 'utf8',
+				timeout: 10_000
+			}
+		);
+		return stdout.trim() || null;
+	} catch {
+		return null;
+	}
+}
+
+/** Every registered project's recorded source (clone URL and branch) checked
+ *  against the local checkout's origin. Read-only: it never clones or fetches. */
+export async function workspaceSources({ dataRoot } = {}) {
+	const validation = await validateDataRoot(dataRoot);
+	if (!validation.valid) throw new Error(validation.issues.join('\n'));
+	const projects = await Promise.all(
+		[...validation.projects]
+			.sort((a, b) => a.path.localeCompare(b.path))
+			.map(async (project) => {
+				const directory = await containedDirectory(
+					validation.workspaceRoot,
+					resolve(validation.workspaceRoot, project.path)
+				);
+				const origin = directory ? await originUrl(directory) : null;
+				return {
+					path: project.path,
+					lifecycle: project.lifecycle,
+					repository: project.repository ?? null,
+					branch: project.branch ?? null,
+					origin,
+					state: sourceState(project, { exists: Boolean(directory), origin })
+				};
+			})
+	);
+	const states = ['matches', 'differs', 'unrecorded', 'missing-source', 'no-origin'];
+	return {
+		workspaceRoot: validation.workspaceRoot,
+		projects,
+		summary: Object.fromEntries(
+			states.map((state) => [state, projects.filter((item) => item.state === state).length])
+		)
+	};
+}
+
 export async function workspaceOverview({
 	dataRoot,
 	now = new Date(),
@@ -510,6 +566,20 @@ function printAudit(audit) {
 	for (const [state, count] of Object.entries(audit.summary)) console.log(`- ${state}: ${count}`);
 }
 
+function printSources(sources) {
+	console.log('# Cadence source repositories\n');
+	for (const item of sources.projects)
+		console.log(
+			`${item.state.padEnd(14)} ${item.path.padEnd(36)} ${item.repository ?? '—'}${item.branch ? ` (branch ${item.branch})` : ''}${item.state === 'differs' ? ` — checkout origin is ${item.origin}` : ''}`
+		);
+	console.log('\nSummary:');
+	for (const [state, count] of Object.entries(sources.summary)) console.log(`- ${state}: ${count}`);
+	if (sources.summary.unrecorded)
+		console.log(
+			'\nRecord `repository` (and `branch` when it is not the default) in each unrecorded project.json.'
+		);
+}
+
 function printHighlightGroup(label, bullets, cap = 3) {
 	if (!bullets.length) return;
 	console.log(`${label}:`);
@@ -617,11 +687,14 @@ function usage() {
 	console.log(`Usage: pnpm context [--cwd <path>] [--json] [--snippet]
        pnpm context --audit [--json]
        pnpm context --overview [--json] [--days <n>]
+       pnpm context --sources [--json]
 
 Resolves the current directory to its visible Cadence project records. The command is read-only.
 --snippet prints a reviewable AGENTS.md section; it never applies the patch.
 --overview aggregates every project's status by recency, recent records, and repository
-activity from the refresh cache when present.`);
+activity from the refresh cache when present.
+--sources lists each project's recorded clone URL and branch, checked against the local
+checkout's origin, for rebuilding the workspace elsewhere. It never clones or fetches.`);
 }
 
 if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
@@ -630,7 +703,15 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
 		usage();
 		process.exit(0);
 	}
-	const allowed = new Set(['--audit', '--json', '--snippet', '--cwd', '--overview', '--days']);
+	const allowed = new Set([
+		'--audit',
+		'--json',
+		'--snippet',
+		'--cwd',
+		'--overview',
+		'--days',
+		'--sources'
+	]);
 	const valued = new Set(['--cwd', '--days']);
 	const unknown = args.filter((argument, index) => {
 		if (index > 0 && valued.has(args[index - 1])) return false;
@@ -649,6 +730,11 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
 		const overview = await workspaceOverview({ recentDays });
 		if (args.includes('--json')) console.log(JSON.stringify(overview, null, 2));
 		else printOverview(overview);
+	} else if (args.includes('--sources')) {
+		if (cwdIndex >= 0) throw new Error('--sources is workspace-wide; drop --cwd.');
+		const sources = await workspaceSources();
+		if (args.includes('--json')) console.log(JSON.stringify(sources, null, 2));
+		else printSources(sources);
 	} else if (args.includes('--audit')) {
 		const audit = await auditProjectContexts();
 		if (args.includes('--json')) console.log(JSON.stringify(audit, null, 2));

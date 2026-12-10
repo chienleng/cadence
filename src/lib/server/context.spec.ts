@@ -390,6 +390,69 @@ describe('workspace overview', () => {
 		});
 	});
 
+	it('checks recorded source repositories against local checkouts without changing them', async () => {
+		const harbour = resolve(workspaceRoot, 'apps/harbour');
+		await execFileAsync('git', ['init', '--quiet'], { cwd: harbour });
+		await execFileAsync('git', ['remote', 'add', 'origin', 'git@github.com:acme/harbour.git'], {
+			cwd: harbour
+		});
+		await write(
+			resolve(dataRoot, 'projects/apps/harbour/project.json'),
+			JSON.stringify({
+				schemaVersion: 1,
+				path: 'apps/harbour',
+				name: 'Harbour',
+				group: 'Products',
+				summary: 'A fixture project.',
+				lifecycle: 'active',
+				repository: 'https://github.com/acme/harbour.git',
+				branch: 'release'
+			})
+		);
+		await write(
+			resolve(dataRoot, 'projects/tools/anchor/project.json'),
+			JSON.stringify({
+				schemaVersion: 1,
+				path: 'tools/anchor',
+				name: 'Anchor',
+				group: 'Tools',
+				summary: 'Not cloned on this machine.',
+				lifecycle: 'active',
+				repository: 'https://github.com/acme/anchor.git'
+			})
+		);
+
+		const sources = JSON.parse(await context(['--sources', '--json']));
+
+		expect(sources.projects).toEqual([
+			expect.objectContaining({
+				path: 'apps/harbour',
+				branch: 'release',
+				origin: 'git@github.com:acme/harbour.git',
+				state: 'matches'
+			}),
+			expect.objectContaining({ path: 'tools/anchor', origin: null, state: 'missing-source' })
+		]);
+		expect(sources.summary).toMatchObject({ matches: 1, 'missing-source': 1, unrecorded: 0 });
+		await expect(context(['--sources', '--cwd', workspaceRoot])).rejects.toThrow();
+	});
+
+	it('rejects a recorded repository that embeds credentials', async () => {
+		await write(
+			resolve(dataRoot, 'projects/apps/harbour/project.json'),
+			JSON.stringify({
+				schemaVersion: 1,
+				path: 'apps/harbour',
+				name: 'Harbour',
+				group: 'Products',
+				summary: 'A fixture project.',
+				lifecycle: 'active',
+				repository: 'https://user:token@github.com/acme/harbour.git'
+			})
+		);
+		await expect(context(['--sources'])).rejects.toThrow('must not embed');
+	});
+
 	it('rejects invalid overview flag combinations', async () => {
 		await expect(context(['--overview', '--cwd', workspaceRoot])).rejects.toThrow();
 		await expect(context(['--overview', '--days', 'potato'])).rejects.toThrow();

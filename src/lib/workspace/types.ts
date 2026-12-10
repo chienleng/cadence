@@ -8,6 +8,10 @@ export interface ProjectDefinition {
 	lifecycle: Lifecycle;
 	owners?: string[];
 	tags?: string[];
+	/** Clone URL of the source checkout, so the workspace can be rebuilt elsewhere. */
+	repository?: string;
+	/** Branch to check out after cloning; omitted means the remote's default branch. */
+	branch?: string;
 }
 
 export interface WorkspaceConfig {
