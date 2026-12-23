@@ -22,7 +22,6 @@
 
 	const totals = $derived(githubTotals(counted));
 	const unknownGit = $derived(counted.filter(unknownWorkingTree).length);
-	const withStatus = $derived(counted.filter((project) => project.status.present).length);
 	const githubStates = $derived(
 		['failed', 'unavailable', 'absent', 'stale']
 			.map((state) => ({
@@ -122,11 +121,6 @@
 				Working tree unknown for {unknownGit}
 				{unknownGit === 1 ? 'repository' : 'repositories'}; excluded from the dirty total.
 			</p>{/if}
-		{#if workspace.summary.judgedStatus > 0}
-			<p>
-				Judged STATUS readings for {workspace.summary.judgedStatus} of {withStatus} projects with a status.
-			</p>
-		{/if}
 		{#if workspace.summary.archived > 0}
 			<p>
 				{workspace.summary.archived} archived

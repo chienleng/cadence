@@ -1,5 +1,4 @@
 import { selectRecord } from '$lib/workspace/navigation';
-import { EMPTY_JUDGMENT } from '$lib/workspace/data-quality';
 import { workspaceSummary } from '$lib/workspace/summary';
 import type {
 	GithubSnapshot,
@@ -8,7 +7,6 @@ import type {
 	PreviewSelection,
 	ProjectSnapshot,
 	StatusFreshness,
-	StatusJudgment,
 	WorkspaceLoadResult,
 	WorkspaceSnapshot
 } from '$lib/workspace/types';
@@ -56,26 +54,9 @@ const github = (
 	latestRelease: options.latestRelease ?? null
 });
 
-const judged = (
-	parked: number,
-	sections: NonNullable<StatusJudgment['sections']>
-): StatusJudgment => ({
-	state: 'confirmed',
-	judgedAt: new Date(Date.now() - 3_600_000).toISOString(),
-	model: 'jev-1.13.0',
-	sections,
-	parked
-});
-
-const status = (daysAgo: number, judgment: StatusJudgment = EMPTY_JUDGMENT): StatusFreshness => {
+const status = (daysAgo: number): StatusFreshness => {
 	const updatedAt = new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10);
-	return {
-		present: true,
-		updatedAt,
-		stale: daysAgo > 30,
-		updatedAtSource: 'convention',
-		judgment
-	};
+	return { present: true, updatedAt, stale: daysAgo > 30 };
 };
 
 const convention = [
@@ -122,21 +103,7 @@ const projects: ProjectSnapshot[] = [
 				publishedAt: new Date(Date.now() - 6 * 86_400_000).toISOString()
 			}
 		}),
-		status: status(
-			3,
-			judged(0.08, {
-				current: [
-					'Berth allocation API is live behind the feature flag; the harbour master pilot starts next week.',
-					'Contract tests cover every published endpoint after the v1.4.0 release.',
-					'The service has run without incident since the pilot cutover.'
-				],
-				next: [
-					'Remove the feature flag once the pilot signs off.',
-					'Document the berth allocation workflow for the operations team.'
-				],
-				risks: ['Tide tables come from an external feed with no uptime guarantee.']
-			})
-		)
+		status: status(3)
 	},
 	{
 		id: 'signal-console',
@@ -163,12 +130,7 @@ const projects: ProjectSnapshot[] = [
 			openIssues: null,
 			openPullRequests: null
 		},
-		status: status(5, {
-			...EMPTY_JUDGMENT,
-			state: 'failed',
-			judgedAt: new Date(Date.now() - 3_600_000).toISOString(),
-			model: 'jev-latest'
-		})
+		status: status(5)
 	},
 	{
 		id: 'tide-ui',
@@ -190,17 +152,7 @@ const projects: ProjectSnapshot[] = [
 			commitsByWeek: [3, 2, 4, 1, 2, 1, 0, 1, 0, 0, 1, 0]
 		}),
 		github: ABSENT_GITHUB,
-		status: status(
-			60,
-			judged(0.86, {
-				current: [
-					'Version 2.3.0 shipped the empty-state component and closed the component request backlog.',
-					'The library is in maintenance: no feature work is planned until the design refresh lands.'
-				],
-				next: ['Adopt the new design tokens when the product suite refresh is approved.'],
-				risks: ['Consumers pin exact versions, so releases need coordinated upgrades.']
-			})
-		)
+		status: status(60)
 	}
 ];
 

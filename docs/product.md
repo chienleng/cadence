@@ -55,7 +55,7 @@ URL, counts are shown as text.
 Projects registered with lifecycle `archived` stay in the workspace for reference but are hidden
 from the dashboard, the Needs-attention strip and every summary count except the total until you
 select the Archived lifecycle filter. The result count says how many are hidden. Refresh never
-queries GitHub or asks for a judged reading for them.
+queries GitHub for them.
 
 ## Understand freshness and unknown data
 
@@ -70,16 +70,6 @@ issues; an unavailable list needs a successful refresh, including when upgrading
 GitHub counts and issue lists come from `pnpm refresh`. Data older than 24 hours, or with an unusable timestamp,
 is marked stale. A failed or missing response stays unknown rather than becoming zero. Summary
 counts include coverage so you can see when a total is partial.
-
-When `pnpm refresh` runs with `TYPESAFE_API_KEY`, each STATUS.md also gets a judged reading from
-Jev (TypeSafe): which headings play the Current, Next and Risks roles whatever they are called,
-each item's actionability, the last-updated date when the `Updated:` line cannot be parsed by
-convention, and whether the status says the project as a whole is parked or in maintenance mode. The project page shows the judged
-reading above the unchanged Markdown, the status date says "judged" when the judgment supplied
-it, and "Looks parked" appears as a badge and a Needs-attention reason for projects that are not
-dormant or archived. A judgment counts only while the file text matches what was judged; after
-an edit it reads as outdated until the next refresh. See
-[TypeSafe judgments](commands.md#typesafe-judgments).
 
 Run `pnpm refresh` and reload to update GitHub counts and issue lists. `pnpm refresh --local-only` replaces the
 cache without GitHub data, so it removes previously cached GitHub counts and lists from the dashboard.

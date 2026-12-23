@@ -1,14 +1,12 @@
 #!/usr/bin/env node
 
 import { execFile } from 'node:child_process';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { validateDataRoot } from './validate.mjs';
-import { containedDirectory, containedPath, readMarkdown } from './lib/files.mjs';
-import { createTypeSafeClient, judgeStatus, statusHash } from './lib/status-judgments.mjs';
-import { judgeGuide } from './lib/guide-judgments.mjs';
+import { containedPath } from './lib/files.mjs';
 import { count, errorText } from './lib/commands.mjs';
 import { fetchGithub } from './lib/github.mjs';
 
@@ -21,9 +19,7 @@ if (args.has('--help')) {
 	console.log(`Usage: pnpm refresh [--local-only]
 
 Reads local Git state and writes only .workspace-cache/projects.json.
---local-only also skips optional GitHub queries and TypeSafe judgments.
-With TYPESAFE_API_KEY set, each STATUS.md is judged by Jev (TypeSafe) and the
-answers are cached for pnpm context; without it, judgments are skipped.
+--local-only also skips optional GitHub queries.
 Cadence never fetches or changes project repositories.`);
 	process.exit(0);
 }
@@ -58,76 +54,6 @@ function githubName(remote) {
 		return url.hostname === 'github.com'
 			? url.pathname.replace(/^\//, '').replace(/\.git$/, '')
 			: null;
-	} catch {
-		return null;
-	}
-}
-
-/** Reuse a previous entry when it was computed from the same text, so an
- *  unchanged file costs no request. */
-function reusable(previous, text) {
-	return previous?.state === 'updated' && previous.sourceHash === statusHash(text)
-		? previous
-		: null;
-}
-
-let reusedJudgments = 0;
-async function judgeText(text, previous, judge) {
-	if (text === null) return { state: 'not-applicable', reason: 'File not found.' };
-	const reused = reusable(previous, text);
-	if (reused) reusedJudgments += 1;
-	return reused ?? judge(text);
-}
-
-/** Status and guide judgments for one project: skipped without a client or
- *  for archived projects, reused when the source text is unchanged. */
-async function judgeProject(validation, project, client, previous) {
-	if (!client || project.lifecycle === 'archived')
-		return { status: { state: 'skipped' }, guide: { state: 'skipped' } };
-	const recordsRoot = await containedDirectory(
-		validation.dataRoot,
-		resolve(validation.dataRoot, 'projects', project.path)
-	);
-	const sourceRoot = await containedDirectory(
-		validation.workspaceRoot,
-		resolve(validation.workspaceRoot, project.path)
-	);
-	const [statusText, guideText] = await Promise.all([
-		recordsRoot ? readMarkdown(recordsRoot, resolve(recordsRoot, 'STATUS.md')) : null,
-		sourceRoot ? readMarkdown(sourceRoot, resolve(sourceRoot, 'AGENTS.md')) : null
-	]);
-	const [status, guide] = await Promise.all([
-		judgeText(statusText, previous?.status, (text) => judgeStatus(text, client)),
-		judgeText(guideText, previous?.guide, (text) => judgeGuide(text, client))
-	]);
-	return { status, guide };
-}
-
-/** The workspace guide and its vendor shim, judged once per refresh. */
-async function judgeWorkspaceGuides(validation, client, previous) {
-	if (!client) return { guide: { state: 'skipped' }, shims: {} };
-	const root = validation.workspaceRoot;
-	const guideText = await readMarkdown(root, resolve(root, 'AGENTS.md'));
-	const shimText = await readMarkdown(root, resolve(root, 'CLAUDE.md'));
-	const [guide, shim] = await Promise.all([
-		judgeText(guideText, previous?.guide, (text) => judgeGuide(text, client)),
-		judgeText(shimText, previous?.shims?.['CLAUDE.md'], (text) =>
-			judgeGuide(text, client, { kind: 'shim' })
-		)
-	]);
-	return { guide, shims: { 'CLAUDE.md': shim } };
-}
-
-async function readPreviousCache(path) {
-	try {
-		const previous = JSON.parse(await readFile(path, 'utf8'));
-		if (previous?.schemaVersion !== 1) return null;
-		return {
-			byPath: new Map(
-				(previous.projects ?? []).map((project) => [project.path, project.judgments])
-			),
-			workspace: previous.workspace ?? null
-		};
 	} catch {
 		return null;
 	}
@@ -184,35 +110,13 @@ if (!validation.valid) {
 }
 
 const localOnly = args.has('--local-only');
-const apiKey = process.env.TYPESAFE_API_KEY;
-const client =
-	!localOnly && apiKey
-		? createTypeSafeClient({ apiKey, model: process.env.TYPESAFE_MODEL || undefined })
-		: null;
 const cacheDirectory = resolve(
 	process.env.CADENCE_CACHE_ROOT ?? resolve(appRoot, '.workspace-cache')
 );
 const cachePath = resolve(cacheDirectory, 'projects.json');
-const previous = client ? await readPreviousCache(cachePath) : null;
 const projects = [];
-for (const project of validation.projects) {
-	const [inspected, judgments] = await Promise.all([
-		inspectProject(validation.workspaceRoot, project, localOnly),
-		judgeProject(validation, project, client, previous?.byPath.get(project.path))
-	]);
-	projects.push({ ...inspected, judgments });
-}
-const workspace = await judgeWorkspaceGuides(validation, client, previous?.workspace);
-const entries = [
-	...projects.flatMap((project) => [project.judgments.status, project.judgments.guide]),
-	workspace.guide,
-	...Object.values(workspace.shims)
-];
-const judged = entries.filter((entry) => entry.state === 'updated');
-const judgmentFailures = projects.filter(
-	(project) =>
-		project.judgments.status.state === 'failed' || project.judgments.guide.state === 'failed'
-);
+for (const project of validation.projects)
+	projects.push(await inspectProject(validation.workspaceRoot, project, localOnly));
 const snapshot = {
 	schemaVersion: 1,
 	generatedAt: new Date().toISOString(),
@@ -222,11 +126,8 @@ const snapshot = {
 		total: projects.length,
 		repositories: projects.filter((project) => project.git).length,
 		dirty: projects.filter((project) => project.git?.dirtyFiles > 0).length,
-		githubFailures: projects.filter((project) => project.github.state === 'failed').length,
-		judged: projects.filter((project) => project.judgments.status.state === 'updated').length,
-		judgmentFailures: judgmentFailures.length
+		githubFailures: projects.filter((project) => project.github.state === 'failed').length
 	},
-	workspace,
 	projects
 };
 
@@ -237,19 +138,3 @@ await rename(temporaryPath, cachePath);
 console.log(
 	`Refreshed ${projects.length} projects without changing monitored repositories; cache: ${relative(appRoot, cachePath) || '.'}.`
 );
-if (client) {
-	const tokens = judged.reduce(
-		(sum, entry) => sum + (entry.usage?.inputTokens ?? 0) + (entry.usage?.outputTokens ?? 0),
-		0
-	);
-	const latency = judged.reduce((sum, entry) => sum + (entry.latencyMs ?? 0), 0);
-	const statuses = projects.filter((project) => project.judgments.status.state === 'updated');
-	const guides = projects.filter((project) => project.judgments.guide.state === 'updated');
-	console.log(
-		`Judged ${statuses.length} statuses and ${guides.length} project guides plus the workspace guide with ${client.model} (${reusedJudgments} reused from the previous cache; ${tokens} tokens, ${latency} ms across all cached judgments)${judgmentFailures.length ? `; ${judgmentFailures.length} failed` : ''}.`
-	);
-	for (const project of judgmentFailures)
-		console.error(
-			`- ${project.path}: ${project.judgments.status.error ?? project.judgments.guide.error}`
-		);
-} else if (!localOnly) console.log('TypeSafe judgments skipped: set TYPESAFE_API_KEY to enable.');

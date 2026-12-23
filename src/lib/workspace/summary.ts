@@ -1,4 +1,4 @@
-import { githubTotals, judgmentConfirmed } from './data-quality';
+import { githubTotals } from './data-quality';
 import { shownByDefault } from './filters';
 import type { ProjectSnapshot, WorkspaceSnapshot } from './types';
 
@@ -14,7 +14,6 @@ export function workspaceSummary(projects: ProjectSnapshot[]): WorkspaceSnapshot
 		fullyStandardized: counted.filter((project) => project.conventionScore === 100).length,
 		behindUpstream: counted.filter((project) => (project.git.behind ?? 0) > 0).length,
 		staleStatus: counted.filter((project) => project.status.stale).length,
-		judgedStatus: counted.filter((project) => judgmentConfirmed(project.status.judgment)).length,
 		openIssues: githubTotals(counted).issues.value,
 		openPullRequests: githubTotals(counted).prs.value
 	};
